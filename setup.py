@@ -37,7 +37,8 @@ setup(
         "python-dateutil",
         "altgraph>=0.17.4",
         "pynacl>=1.5.0",
-        "pyOpenSSL>=25.0.0"
+        "pyOpenSSL>=25.0.0",
+        "questionary>=2.0.0"
     ],
     extras_require={
         'dev': [

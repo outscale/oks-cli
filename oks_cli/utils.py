@@ -89,6 +89,10 @@ def find_response_object(data):
             return response
         elif key == "EimUserTypes":
             return response["EimUserTypes"]
+        elif key == "Health":
+            return response["Health"]
+        elif key == "AcknowledgedIssues":
+            return response["AcknowledgedIssues"]
 
     raise click.ClickException("The API response format is incorrect.")
 

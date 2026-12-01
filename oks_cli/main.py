@@ -10,6 +10,7 @@ from .cache import cache
 from .quotas import quotas
 from .netpeering import netpeering
 from .user import user
+from .issue import issue
 
 from .utils import ctx_update, install_completions, profile_completer, cluster_completer, project_completer
 
@@ -64,6 +65,7 @@ cli.add_command(cache)
 cli.add_command(quotas)
 cli.add_command(netpeering)
 cli.add_command(user)
+cli.add_command(issue)
 
 def recursive_help(cmd, parent=None):
     """Recursively prints help for all commands and subcommands."""
