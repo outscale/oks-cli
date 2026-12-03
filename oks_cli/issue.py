@@ -84,11 +84,26 @@ def _select_issues(message, issues, acknowledged):
     return selected
 
 
+def _remaining_acknowledged(health_path, data):
+    """Acknowledgements still active after a DELETE, read back from the health endpoint.
+
+    The DELETE response does not reliably list the remaining acknowledgements, so the
+    expiration date is only kept when the response provides it.
+    """
+    until = {}
+    if isinstance(data, list):
+        until = {a["issue"]: a.get("acknowledged_until") for a in data if isinstance(a, dict) and "issue" in a}
+
+    all_issues, acknowledged = _get_issues(health_path)
+    return [{"issue": i, "acknowledged_until": until.get(i)} for i in all_issues if i in acknowledged]
+
+
 def _print_acknowledged(data, output):
     if output in ("json", "yaml"):
         print_output(data, output)
     else:
-        print_table(data, [["Issue", "issue"], ["Acknowledged until", "acknowledged_until"]])
+        rows = [{**d, "acknowledged_until": d.get("acknowledged_until") or ""} for d in data]
+        print_table(rows, [["Issue", "issue"], ["Acknowledged until", "acknowledged_until"]])
 
 
 @click.group(help="Health issues related commands.")
@@ -174,6 +189,8 @@ def issue_ack(ctx, project_name, cluster_name, period, issues, output, profile):
     if to_ack:
         body = {"issues": [{"issue": i, "duration": period} for i in to_ack]}
         data = do_request("POST", f"{health_path}/acknowledged_issues", json=body)
+    else:
+        data = _remaining_acknowledged(health_path, data)
 
     _print_acknowledged(data, output)
 
@@ -208,4 +225,4 @@ def issue_delete(ctx, project_name, cluster_name, issues, output, profile):
         return
 
     data = do_request("DELETE", f"{health_path}/acknowledged_issues", json={"issues": to_unack})
-    _print_acknowledged(data, output)
+    _print_acknowledged(_remaining_acknowledged(health_path, data), output)

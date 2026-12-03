@@ -142,6 +142,9 @@ def do_request(method, path, *args, **kwargs):
                 continue
 
             logging.debug(traceback.format_stack(limit = 4))
+            if not err.response.text.strip():
+                errors = {"Error": f"{err.response.status_code} {err.response.reason} on {method.upper()} {url}"}
+                raise JSONClickException(json.dumps(errors))
             raise JSONClickException(err.response.text)
 
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as err:
