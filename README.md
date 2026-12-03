@@ -111,9 +111,9 @@ oks-cli fullhelp
 | cluster nodepool list                | List nodepools in the specified cluster                       |
 | cluster nodepool create              | Create a new nodepool in the cluster                          |
 | cluster nodepool delete              | Delete a nodepool by name from the cluster                    |
-| issue list                           | List ongoing health issues of a project or a cluster          |
 | issue ack                            | Acknowledge health issues for a given period                  |
-| issue delete                         | Delete acknowledgements of health issues                      |
+| issue list                           | List unacknowledged health issues (--acknowledged for others) |
+| issue ack --delete                   | Delete acknowledgements of health issues                      |
 | cache clear                          | Clear cache                                                   |
 | cache kubeconfigs                    | List cached kubeconfigs                                       |
 | quotas                               | Get quotas                                                    |
@@ -148,6 +148,11 @@ oks-cli issue ack --period 7d
 
 # Acknowledge a cluster issue without interactive selection (full issue line, or prefix ending with '*')
 oks-cli issue ack --cluster-name my-cluster --period 12h --issue "NPL-003: *"
+
+# List unacknowledged issues, then acknowledged ones, and delete an acknowledgement
+oks-cli issue list
+oks-cli issue list --acknowledged
+oks-cli issue ack --delete --issue "NPL-003: *"
 ```
 
 ---

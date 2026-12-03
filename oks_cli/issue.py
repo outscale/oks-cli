@@ -9,6 +9,7 @@ from .utils import do_request, print_output, print_table, ctx_update, login_prof
 
 MAX_DURATION_SECONDS = 30 * 24 * 3600
 DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+DEFAULT_PERIOD = "7d"
 
 CHECKBOX_STYLE = Style([
     ("acknowledged", "fg:ansigreen"),
@@ -18,7 +19,10 @@ CHECKBOX_STYLE = Style([
 
 def _parse_period(ctx, param, value):
     """Validate a period such as 30m, 12h or 7d (max 30 days)."""
-    match = re.fullmatch(r"\s*(\d+)\s*([smhdw])\s*", value or "")
+    if value is None:
+        return None
+
+    match = re.fullmatch(r"\s*(\d+)\s*([smhdw])\s*", value)
     if not match:
         raise click.BadParameter(f"Invalid period '{value}'. Use a value such as 30m, 12h or 7d.")
 
@@ -116,31 +120,61 @@ def issue(ctx, project_name, cluster_name, profile):
     ctx_update(ctx, project_name, cluster_name, profile)
 
 
-@issue.command('list', help="List ongoing health issues of a project or a cluster")
+@issue.command('list', help="List unacknowledged health issues, or acknowledged ones with --acknowledged")
 @click.option('--project-name', '-p', required=False, help="Project Name", shell_complete=project_completer)
 @click.option('--cluster-name', '--name', '-c', required=False, help="Cluster Name", shell_complete=cluster_completer)
-@click.option('--all', '-a', 'show_all', is_flag=True, help="Include acknowledged issues")
+@click.option('--acknowledged', 'acknowledged_only', is_flag=True, help="Show acknowledged issues instead of unacknowledged ones")
 @click.option('--output', '-o', type=click.Choice(["json", "yaml"]), help="Specify output format, by default is a list")
 @click.option("--profile", help="Configuration profile to use", shell_complete=profile_completer)
 @click.pass_context
-def issue_list(ctx, project_name, cluster_name, show_all, output, profile):
-    """Display ongoing health issues, acknowledged ones are colored when --all is set."""
+def issue_list(ctx, project_name, cluster_name, acknowledged_only, output, profile):
+    """List issues with their acknowledgement status."""
+    project_name, cluster_name, profile = ctx_update(ctx, project_name, cluster_name, profile)
+    login_profile(profile)
+
+    all_issues, acknowledged = _get_issues(_health_path(project_name, cluster_name))
+
+    if acknowledged_only:
+        _list_issues([i for i in all_issues if i in acknowledged], acknowledged, output, "No acknowledged issues.")
+    else:
+        _list_issues([i for i in all_issues if i not in acknowledged], acknowledged, output, "No unacknowledged issues.")
+
+
+@issue.command('ack', help="Acknowledge health issues for a given period, or delete acknowledgements (--delete)")
+@click.option('--project-name', '-p', required=False, help="Project Name", shell_complete=project_completer)
+@click.option('--cluster-name', '--name', '-c', required=False, help="Cluster Name", shell_complete=cluster_completer)
+@click.option('--period', 'period', callback=_parse_period,
+              help=f"Acknowledgement period (e.g. 30m, 12h, 7d), at most 30d  [default: {DEFAULT_PERIOD}]")
+@click.option('--issue', '-i', 'issues', multiple=True,
+              help="Full issue line, or prefix ending with '*' (e.g. 'NPL-003: *'), skips the interactive selection")
+@click.option('--delete', 'delete', is_flag=True, help="Delete acknowledgements instead of creating them")
+@click.option('--output', '-o', type=click.Choice(["json", "yaml"]), help="Specify output format, by default is table")
+@click.option("--profile", help="Configuration profile to use", shell_complete=profile_completer)
+@click.pass_context
+def issue_ack(ctx, project_name, cluster_name, period, issues, delete, output, profile):
+    """Acknowledge issues; in interactive mode, unchecking an acknowledged issue deletes its acknowledgement."""
+    if period and delete:
+        raise click.UsageError("--period cannot be used with --delete.")
+
     project_name, cluster_name, profile = ctx_update(ctx, project_name, cluster_name, profile)
     login_profile(profile)
 
     health_path = _health_path(project_name, cluster_name)
+    all_issues, acknowledged = _get_issues(health_path)
 
-    if show_all:
-        issues, acknowledged = _get_issues(health_path)
+    if delete:
+        _delete_acknowledgements(health_path, all_issues, acknowledged, issues, output)
     else:
-        issues, acknowledged = do_request("GET", health_path)["issues"], set()
+        _acknowledge(health_path, all_issues, acknowledged, issues, period or DEFAULT_PERIOD, output)
 
+
+def _list_issues(issues, acknowledged, output, empty_message="No ongoing issues."):
     if output:
         print_output([{"issue": i, "acknowledged": i in acknowledged} for i in issues], output)
         return
 
     if not issues:
-        click.echo("No ongoing issues.")
+        click.echo(empty_message)
         return
 
     for i in issues:
@@ -150,24 +184,7 @@ def issue_list(ctx, project_name, cluster_name, show_all, output, profile):
             click.echo(i)
 
 
-@issue.command('ack', help="Acknowledge health issues for a given period")
-@click.option('--project-name', '-p', required=False, help="Project Name", shell_complete=project_completer)
-@click.option('--cluster-name', '--name', '-c', required=False, help="Cluster Name", shell_complete=cluster_completer)
-@click.option('--period', 'period', default="7d", show_default=True, callback=_parse_period,
-              help="Acknowledgement period (e.g. 30m, 12h, 7d), at most 30d")
-@click.option('--issue', '-i', 'issues', multiple=True,
-              help="Full issue line, or prefix ending with '*' (e.g. 'NPL-003: *'), skips the interactive selection")
-@click.option('--output', '-o', type=click.Choice(["json", "yaml"]), help="Specify output format, by default is table")
-@click.option("--profile", help="Configuration profile to use", shell_complete=profile_completer)
-@click.pass_context
-def issue_ack(ctx, project_name, cluster_name, period, issues, output, profile):
-    """Acknowledge issues; in interactive mode, unchecking an acknowledged issue unacknowledges it."""
-    project_name, cluster_name, profile = ctx_update(ctx, project_name, cluster_name, profile)
-    login_profile(profile)
-
-    health_path = _health_path(project_name, cluster_name)
-    all_issues, acknowledged = _get_issues(health_path)
-
+def _acknowledge(health_path, all_issues, acknowledged, issues, period, output):
     if issues:
         to_ack = _match_issues(issues, all_issues)
         to_unack = []
@@ -195,21 +212,7 @@ def issue_ack(ctx, project_name, cluster_name, period, issues, output, profile):
     _print_acknowledged(data, output)
 
 
-@issue.command('delete', help="Delete acknowledgements of health issues")
-@click.option('--project-name', '-p', required=False, help="Project Name", shell_complete=project_completer)
-@click.option('--cluster-name', '--name', '-c', required=False, help="Cluster Name", shell_complete=cluster_completer)
-@click.option('--issue', '-i', 'issues', multiple=True,
-              help="Full issue line, or prefix ending with '*' (e.g. 'NPL-003: *'), skips the interactive selection")
-@click.option('--output', '-o', type=click.Choice(["json", "yaml"]), help="Specify output format, by default is table")
-@click.option("--profile", help="Configuration profile to use", shell_complete=profile_completer)
-@click.pass_context
-def issue_delete(ctx, project_name, cluster_name, issues, output, profile):
-    """Remove acknowledgements before they expire."""
-    project_name, cluster_name, profile = ctx_update(ctx, project_name, cluster_name, profile)
-    login_profile(profile)
-
-    health_path = _health_path(project_name, cluster_name)
-    all_issues, acknowledged = _get_issues(health_path)
+def _delete_acknowledgements(health_path, all_issues, acknowledged, issues, output):
     acknowledged_issues = [i for i in all_issues if i in acknowledged]
 
     if issues:
