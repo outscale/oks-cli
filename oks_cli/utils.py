@@ -89,6 +89,10 @@ def find_response_object(data):
             return response
         elif key == "EimUserTypes":
             return response["EimUserTypes"]
+        elif key == "Health":
+            return response["Health"]
+        elif key == "AcknowledgedIssues":
+            return response["AcknowledgedIssues"]
 
     raise click.ClickException("The API response format is incorrect.")
 
@@ -138,6 +142,9 @@ def do_request(method, path, *args, **kwargs):
                 continue
 
             logging.debug(traceback.format_stack(limit = 4))
+            if not err.response.text.strip():
+                errors = {"Error": f"{err.response.status_code} {err.response.reason} on {method.upper()} {url}"}
+                raise JSONClickException(json.dumps(errors))
             raise JSONClickException(err.response.text)
 
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as err:
