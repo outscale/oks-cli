@@ -72,7 +72,7 @@ def test_issue_ack_list_acknowledged_only_text(mock_request, add_default_profile
     mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES]
 
     runner = CliRunner()
-    result = runner.invoke(cli, ["issue", "list", "--acknowledged", "-p", "test"])
+    result = runner.invoke(cli, ["issue", "list", "-ack", "-p", "test"])
 
     assert result.exit_code == 0
     assert f"{NPL_2} (acknowledged)" in result.output
@@ -251,7 +251,7 @@ def test_issue_delete_wildcard_only_acknowledged(mock_request, add_default_profi
     mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES, _acknowledged(), ALL_ISSUES, NONE_ACKNOWLEDGED]
 
     runner = CliRunner()
-    result = runner.invoke(cli, ["issue", "ack", "--delete", "-p", "test", "--issue", "NPL-*"])
+    result = runner.invoke(cli, ["issue", "ack", "-d", "-p", "test", "--issue", "NPL-*"])
 
     assert result.exit_code == 0
     assert mock_request.call_args_list[3].kwargs["json"] == {"issues": [NPL_2]}

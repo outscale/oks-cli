@@ -123,7 +123,7 @@ def issue(ctx, project_name, cluster_name, profile):
 @issue.command('list', help="List unacknowledged health issues, or acknowledged ones with --acknowledged")
 @click.option('--project-name', '-p', required=False, help="Project Name", shell_complete=project_completer)
 @click.option('--cluster-name', '--name', '-c', required=False, help="Cluster Name", shell_complete=cluster_completer)
-@click.option('--acknowledged', 'acknowledged_only', is_flag=True, help="Show acknowledged issues instead of unacknowledged ones")
+@click.option('--acknowledged', '-ack', 'acknowledged_only', is_flag=True, help="Show acknowledged issues instead of unacknowledged ones")
 @click.option('--output', '-o', type=click.Choice(["json", "yaml"]), help="Specify output format, by default is a list")
 @click.option("--profile", help="Configuration profile to use", shell_complete=profile_completer)
 @click.pass_context
@@ -147,7 +147,7 @@ def issue_list(ctx, project_name, cluster_name, acknowledged_only, output, profi
               help=f"Acknowledgement period (e.g. 30m, 12h, 7d), at most 30d  [default: {DEFAULT_PERIOD}]")
 @click.option('--issue', '-i', 'issues', multiple=True,
               help="Full issue line, or prefix ending with '*' (e.g. 'NPL-003: *'), skips the interactive selection")
-@click.option('--delete', 'delete', is_flag=True, help="Delete acknowledgements instead of creating them")
+@click.option('--delete', '-d', 'delete', is_flag=True, help="Delete acknowledgements instead of creating them")
 @click.option('--output', '-o', type=click.Choice(["json", "yaml"]), help="Specify output format, by default is table")
 @click.option("--profile", help="Configuration profile to use", shell_complete=profile_completer)
 @click.pass_context
