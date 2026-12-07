@@ -85,7 +85,7 @@ oks-cli fullhelp
 | Command                              | Description                                                   |
 |--------------------------------------|---------------------------------------------------------------|
 | profile list                         | List existing profiles                                        |
-| profile add                          | Add AK/SK or username/password new profile                    |
+| profile add                          | Add AK/SK, signature or username/password new profile         |
 | profile delete                       | Delete a profile by name                                      |
 | profile update                       | Update an existing profile                                    |
 | project list                         | List all projects                                             |

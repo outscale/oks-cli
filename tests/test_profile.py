@@ -1,5 +1,6 @@
 from click.testing import CliRunner
 from oks_cli.main import cli
+from oks_cli.utils import profile_list
 from unittest.mock import patch
 
 def test_profile_list_command():
@@ -38,6 +39,22 @@ def test_profile_add_command():
     assert result.exit_code == 0
     assert "Profile default has been successfully added" in result.output
 
+def test_profile_add_signature_command():
+    runner = CliRunner()
+
+    with patch("oks_cli.profile.set_profile") as mock_set_profile:
+        result = runner.invoke(cli, ["profile", "add", "--region", "eu-west-2", "--access-key", "AK", "--secret-key", "SK", "--signature"])
+
+    assert result.exit_code == 0, result.output
+    _, obj = mock_set_profile.call_args[0]
+    assert obj == {"region_name": "eu-west-2", "type": "signature", "access_key": "AK", "secret_key": "SK"}
+
+def test_profile_add_signature_requires_aksk():
+    runner = CliRunner()
+    result = runner.invoke(cli, ["profile", "add", "--region", "eu-west-2", "--username", "user", "--password", "pass", "--signature"])
+    assert result.exit_code != 0
+    assert "--signature requires --access-key and --secret-key" in result.output
+
 def test_profile_add_jwt_boolean():
     runner = CliRunner()
 
@@ -69,6 +86,26 @@ def test_profile_update_command(add_default_profile):
     result = runner.invoke(cli, ["profile", "update", "--profile-name", "default", "--region", "cloudgouv-eu-west-1"])
     assert result.exit_code == 0
     assert "Profile default has been successfully updated" in result.output
+
+def test_profile_update_type_command(add_default_profile):
+    runner = CliRunner()
+    for profile_type in ["signature", "ak/sk"]:
+        result = runner.invoke(cli, ["profile", "update", "--profile-name", "default", "--type", profile_type])
+        assert result.exit_code == 0, result.output
+        profile = profile_list()["default"]
+        assert profile["type"] == profile_type
+        assert profile["access_key"] == "AK"
+        assert profile["secret_key"] == "SK"
+
+def test_profile_update_type_rejects_username_password_profile():
+    runner = CliRunner()
+    result = runner.invoke(cli, ["profile", "add", "--region", "eu-west-2", "--username", "user", "--password", "pass"])
+    assert result.exit_code == 0, result.output
+
+    result = runner.invoke(cli, ["profile", "update", "--profile-name", "default", "--type", "signature"])
+    assert result.exit_code != 0
+    assert "--type can only change an ak/sk or signature profile" in result.output
+    assert profile_list()["default"]["type"] == "username/password"
 
 def test_profile_update_name_command(add_default_profile):
     """Update a profile changing its name"""
