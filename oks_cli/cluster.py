@@ -304,15 +304,16 @@ def _create_cluster(project_name, cluster_config, output):
         if click.confirm("Do you want to use a custom endpoint?"):
             endpoint = click.prompt("Endpoint")
 
-        profile_type = click.prompt("Choose the profile type", type=click.Choice(['ak/sk', 'username'], case_sensitive=False))
+        profile_type = click.prompt("Choose the profile type", type=click.Choice(['ak/sk', 'signature', 'username'], case_sensitive=False))
 
-        if profile_type == "ak/sk":
+        if profile_type in ("ak/sk", "signature"):
             access_key = click.prompt("AccessKey")
             secret_key = click.prompt("SecretKey")
             ctx.invoke(add_profile,
                     profile_name=profile_name,
                     access_key=access_key,
                     secret_key=secret_key,
+                    signature=profile_type == "signature",
                     region=region,
                     endpoint=endpoint)
         else:
@@ -812,7 +813,7 @@ def cluster_token_command(ctx, url, profile):
     region = os.getenv("OKS_REGION")
 
     if not access_key or not secret_key:
-        raise click.ClickException("An ak/sk profile is required to generate a token")
+        raise click.ClickException("An ak/sk or signature profile is required to generate a token")
     if not region:
         raise click.ClickException("region_name is required in the profile to generate a token")
 

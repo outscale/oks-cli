@@ -22,15 +22,14 @@ def fake_config(monkeypatch, tmp_path):
 
     monkeypatch.setattr("os.path.expanduser", fake_expanduser)
 
-@pytest.fixture()
-def add_default_profile():
+def write_default_profile(profile_type):
     config_path = os.path.expanduser("~/.oks_cli/config.json")
 
     with open(config_path, 'w') as file:
             profiles = {
                 "default": {
                     "region_name": "eu-west-2",
-                    "type": "ak/sk",
+                    "type": profile_type,
                     "access_key": "AK",
                     "secret_key": "SK",
                     "jwt": False
@@ -38,3 +37,11 @@ def add_default_profile():
             }
             profiles = json.dumps(profiles)
             file.write(profiles)
+
+@pytest.fixture()
+def add_default_profile():
+    write_default_profile("ak/sk")
+
+@pytest.fixture()
+def add_signature_profile():
+    write_default_profile("signature")

@@ -247,20 +247,27 @@ def build_headers():
             if _h and _n:
                 headers[_h.strip()] = _n.strip() 
 
-    if os.getenv("OKS_ACCESS_KEY") and os.getenv("OKS_SECRET_KEY"):
+    if os.getenv("OKS_PROFILE_TYPE") == "signature":
+        access_key = os.getenv("OKS_ACCESS_KEY")
+        secret_key = os.getenv("OKS_SECRET_KEY")
         region = os.getenv("OKS_REGION")
+        if not access_key or not secret_key:
+            raise click.ClickException("access_key and secret_key are required in the signature profile")
         if not region:
-            raise click.ClickException("region_name is required in the profile to sign requests with ak/sk")
+            raise click.ClickException("region_name is required in the signature profile")
 
-        token = get_sigv4_token(os.getenv("OKS_ACCESS_KEY"), region)
+        token = get_sigv4_token(access_key, region)
         if token:
             logging.info("using cached sigv4 token")
         else:
-            token = build_signed_requests_token(os.getenv("OKS_ACCESS_KEY"), os.getenv("OKS_SECRET_KEY"), region)
+            token = build_signed_requests_token(access_key, secret_key, region)
         headers["Authorization"] = f"Bearer {token}"
     elif is_jwt_enabled() and is_tokens_valid():
         headers["AccessToken"] = get_token('access_token')
         headers["RefreshToken"] = get_token('refresh_token')
+    elif os.getenv("OKS_ACCESS_KEY") and os.getenv("OKS_SECRET_KEY"):
+        headers["AccessKey"] = os.getenv("OKS_ACCESS_KEY")
+        headers["SecretKey"] = os.getenv("OKS_SECRET_KEY")
     elif os.getenv("OKS_USERNAME") and os.getenv("OKS_PASSWORD"):
         username = os.getenv("OKS_USERNAME")
         password = os.getenv("OKS_PASSWORD")
@@ -509,11 +516,12 @@ def login_profile(name):
             raise click.ClickException("Profile %s does not exist" % click.style(name, bold=True))
 
         os.environ["OKS_PROFILE"] = name
+        os.environ["OKS_PROFILE_TYPE"] = profiles[name]['type']
 
         if profiles[name]['type'] == 'username/password':
             os.environ["OKS_USERNAME"] = profiles[name]['username']
             os.environ["OKS_PASSWORD"] = profiles[name]['password']
-        else: # profiles[name]['type'] == 'ak/sk'
+        else: # profiles[name]['type'] in ('ak/sk', 'signature')
             os.environ["OKS_ACCESS_KEY"] = profiles[name]['access_key']
             os.environ["OKS_SECRET_KEY"] = profiles[name]['secret_key']
 

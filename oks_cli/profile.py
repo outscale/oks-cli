@@ -10,17 +10,21 @@ def profile():
     pass
 
 
-@profile.command('add', help="Add AK/SK or username/password new profile")
+@profile.command('add', help="Add AK/SK, signature or username/password new profile")
 @click.option('--profile-name', '--profile', required=False, help="Name of profile, optional", type=click.STRING)
 @click.option('--access-key', required=False, help="AK of profile", type=click.STRING)
 @click.option('--secret-key', required=False, help="SK of profile", type=click.STRING)
+@click.option('--signature', is_flag=True, help="Authenticate with oks-sigv4-v2 signed tokens instead of sending AK/SK, requires --access-key and --secret-key")
 @click.option('--username', required=False, help="Username", type=click.STRING)
 @click.option('--password', required=False, help="Password", type=click.STRING)
 @click.option('--region', required=True, help="Region name", type=click.Choice(['eu-west-2', 'cloudgouv-eu-west-1']))
 @click.option('--endpoint', required=False, help="API endpoint", type=click.STRING)
 @click.option('--jwt', help="Enable JWT, by default is false", type=click.BOOL)
-def add_profile(profile_name, access_key, secret_key, username, password, region, endpoint, jwt):
-    """Add a new profile with AK/SK or username/password authentication."""
+def add_profile(profile_name, access_key, secret_key, signature, username, password, region, endpoint, jwt):
+    """Add a new profile with AK/SK, signature or username/password authentication."""
+    if signature and not (access_key and secret_key):
+        raise click.UsageError("--signature requires --access-key and --secret-key")
+
     if not profile_name:
         profile_name = "default"
 
@@ -42,7 +46,7 @@ def add_profile(profile_name, access_key, secret_key, username, password, region
         obj["endpoint"] = endpoint
 
     if access_key and secret_key:
-        obj["type"] = "ak/sk"
+        obj["type"] = "signature" if signature else "ak/sk"
         obj["access_key"] = access_key
         obj["secret_key"] = secret_key
 
@@ -67,8 +71,10 @@ def add_profile(profile_name, access_key, secret_key, username, password, region
 @click.option('--region', required=False, help="Region name", type=click.Choice(['eu-west-2', 'cloudgouv-eu-west-1']))
 @click.option('--endpoint', required=False, help="API endpoint", type=click.STRING)
 @click.option('--jwt', required=False, help="Enable jwt, by default is false", type=click.BOOL)
+@click.option('--type', 'profile_type', required=False, type=click.Choice(['ak/sk', 'signature']),
+              help="Authentication of an AK/SK profile: ak/sk (send AK/SK) or signature (oks-sigv4-v2 signed tokens)")
 @click.option('--force', is_flag=True, help="Force update profile name without confirmation")
-def update_profile(profile_name, region, endpoint, jwt, new_name, force):
+def update_profile(profile_name, region, endpoint, jwt, profile_type, new_name, force):
     """Update configuration settings for an existing profile."""
     profiles = profile_list()
     if profile_name not in profiles:
@@ -76,6 +82,12 @@ def update_profile(profile_name, region, endpoint, jwt, new_name, force):
 
     msg = f"Profile {profile_name} has been successfully updated"
     profile = profiles[profile_name]
+
+    if profile_type:
+        if profile["type"] not in ('ak/sk', 'signature'):
+            raise click.UsageError(f"--type can only change an ak/sk or signature profile, not a {profile['type']} profile")
+        profile["type"] = profile_type
+
     if region:
         profile["region_name"] = region
 

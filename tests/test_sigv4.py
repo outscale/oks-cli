@@ -16,8 +16,9 @@ CLUSTER_LIST = ["--profile", "default", "cluster", "list", "-p", "test", "-c", "
 
 @pytest.fixture(autouse=True)
 def clean_sigv4_env(monkeypatch):
-    # the CLI exports OKS_PROFILE to os.environ, make sure it does not leak between tests
+    # the CLI exports OKS_PROFILE and OKS_PROFILE_TYPE to os.environ, make sure they do not leak between tests
     monkeypatch.delenv("OKS_PROFILE", raising=False)
+    monkeypatch.delenv("OKS_PROFILE_TYPE", raising=False)
     monkeypatch.setenv("OKS_RETRIES", "1")
 
 
@@ -73,9 +74,15 @@ def test_cluster_token_is_not_cached(add_default_profile, monkeypatch):
         assert file.read() == stale
 
 
-# Test API requests: an ak/sk profile sends a SigV4 token, never the raw ak/sk
+# Test "cluster token": a signature profile generates a token as well
+def test_cluster_token_with_signature_profile(add_signature_profile):
+    token = run_token()["status"]["token"]
+    assert decode_signed_requests_token(token)["AccessKey"] == "AK"
+
+
+# Test API requests: a signature profile sends a SigV4 token, never the raw ak/sk
 @patch("oks_cli.utils.requests.request")
-def test_api_request_uses_sigv4_for_aksk(mock_request, add_default_profile):
+def test_api_request_uses_sigv4_for_signature_profile(mock_request, add_signature_profile):
     mock_request.side_effect = clusters_responses()
 
     result = CliRunner().invoke(cli, CLUSTER_LIST)
@@ -87,13 +94,30 @@ def test_api_request_uses_sigv4_for_aksk(mock_request, add_default_profile):
     assert "SecretKey" not in headers
 
 
+# Test API requests: an ak/sk profile sends the raw ak/sk headers and does not cache any SigV4 token
+@patch("oks_cli.utils.requests.request")
+def test_api_request_uses_aksk_headers_for_aksk_profile(mock_request, add_default_profile):
+    mock_request.side_effect = clusters_responses()
+
+    result = CliRunner().invoke(cli, CLUSTER_LIST)
+    assert result.exit_code == 0, result.output
+
+    headers = mock_request.call_args.kwargs["headers"]
+    assert headers["AccessKey"] == "AK"
+    assert headers["SecretKey"] == "SK"
+    assert "Authorization" not in headers
+
+    os.environ["OKS_PROFILE"] = "default"
+    assert not os.path.exists(get_sigv4_token_file())
+
+
 # Test API requests: an expired or foreign cached token is not used
 @pytest.mark.parametrize("access_key, amz_date", [
     ("AK", "20200101T000000Z"),
     ("OTHER", datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')),
 ])
 @patch("oks_cli.utils.requests.request")
-def test_api_request_ignores_invalid_cached_token(mock_request, add_default_profile, monkeypatch, access_key, amz_date):
+def test_api_request_ignores_invalid_cached_token(mock_request, add_signature_profile, monkeypatch, access_key, amz_date):
     monkeypatch.setenv("OKS_PROFILE", "default")
     stale = encode_signed_requests_token("oks-sigv4-v2.", {
         "AccessKey": access_key, "AmzDate": amz_date, "Region": "eu-west-2", "Signature": "ab",
@@ -113,7 +137,7 @@ def test_api_request_ignores_invalid_cached_token(mock_request, add_default_prof
 
 # Test API requests: the token is cached only after the API accepted it
 @patch("oks_cli.utils.requests.request")
-def test_api_request_caches_accepted_token(mock_request, add_default_profile):
+def test_api_request_caches_accepted_token(mock_request, add_signature_profile):
     authorizations = record_authorizations(mock_request, clusters_responses() + clusters_responses())
 
     for _ in range(2):
@@ -130,7 +154,7 @@ def test_api_request_caches_accepted_token(mock_request, add_default_profile):
 
 # Test API requests: a rejected cached token is dropped and the request retried once with a fresh one
 @patch("oks_cli.utils.requests.request")
-def test_api_request_retries_rejected_cached_token(mock_request, add_default_profile, monkeypatch):
+def test_api_request_retries_rejected_cached_token(mock_request, add_signature_profile, monkeypatch):
     monkeypatch.setenv("OKS_PROFILE", "default")
     cached = build_signed_requests_token("AK", "SK", "eu-west-2")
     save_sigv4_token(cached)
@@ -151,7 +175,7 @@ def test_api_request_retries_rejected_cached_token(mock_request, add_default_pro
 
 # Test API requests: a rejected fresh token is not cached and not retried
 @patch("oks_cli.utils.requests.request")
-def test_api_request_rejected_fresh_token(mock_request, add_default_profile):
+def test_api_request_rejected_fresh_token(mock_request, add_signature_profile):
     authorizations = record_authorizations(mock_request, [rejected_response()])
 
     result = CliRunner().invoke(cli, CLUSTER_LIST)
