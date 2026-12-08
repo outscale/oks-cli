@@ -9,20 +9,28 @@ NPL_1 = "NPL-001: Node pool np-1 has no nodes"
 NPL_2 = "NPL-002: Node pool np-2 is degraded"
 NPL_3 = "NPL-003: Node pool np-3 has custom volumes"
 
+UNTIL = {
+    NPL_1: "2026-12-14T13:40:00+00:00",
+    NPL_2: "2026-12-08T01:40:00+00:00",
+    NPL_3: "2026-12-09T14:00:00+00:00",
+}
+
 def _response(payload):
     return MagicMock(status_code=200, headers={}, json=lambda: {"ResponseContext": {}, **copy.deepcopy(payload)})
 
-PROJECT = _response({"Projects": [{"id": "12345"}]})
-ALL_ISSUES = _response({"Health": {"issues": [NPL_1, NPL_2, NPL_3]}})
-UNACKNOWLEDGED_ISSUES = _response({"Health": {"issues": [NPL_1, NPL_3]}})
-NONE_ACKNOWLEDGED = _response({"Health": {"issues": [NPL_1, NPL_2, NPL_3]}})
-DELETE_CONFIRMATION = _response({"Details": "Acknowledgements removed"})
-
-def _unacknowledged(*issues):
-    return _response({"Health": {"issues": list(issues)}})
+def _health(*acknowledged):
+    return _response({"Health": {
+        "issues": [NPL_1, NPL_2, NPL_3],
+        "acknowledged_issues": [{"issue": i, "acknowledged_until": UNTIL[i]} for i in acknowledged],
+    }})
 
 def _acknowledged(*issues):
-    return _response({"AcknowledgedIssues": [{"issue": i, "acknowledged_until": "2026-12-07T09:00:00Z"} for i in issues]})
+    return _response({"AcknowledgedIssues": [{"issue": i, "acknowledged_until": UNTIL[i]} for i in issues]})
+
+PROJECT = _response({"Projects": [{"id": "12345"}]})
+HEALTH = _health(NPL_2)
+NONE_ACKNOWLEDGED = _health()
+DELETE_CONFIRMATION = _response({"Details": "Acknowledgements removed"})
 
 def _tty():
     fake_sys = MagicMock()
@@ -31,7 +39,7 @@ def _tty():
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_list_command(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES]
+    mock_request.side_effect = [PROJECT, HEALTH]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "list", "-p", "test"])
@@ -41,47 +49,47 @@ def test_issue_ack_list_command(mock_request, add_default_profile):
     assert NPL_3 in result.output
     assert NPL_2 not in result.output
     assert mock_request.call_args_list[1].args[1].endswith("projects/12345/health")
-    assert mock_request.call_count == 3
+    assert mock_request.call_args_list[1].kwargs["params"] == {"acknowledged": "true"}
+    assert mock_request.call_count == 2
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_list_json(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES]
+    mock_request.side_effect = [PROJECT, HEALTH]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "list", "-p", "test", "-o", "json"])
 
     assert result.exit_code == 0
     assert json.loads(result.output) == [
-        {"issue": NPL_1, "acknowledged": False},
-        {"issue": NPL_3, "acknowledged": False},
+        {"issue": NPL_1, "acknowledged": False, "acknowledged_until": None},
+        {"issue": NPL_3, "acknowledged": False, "acknowledged_until": None},
     ]
-    assert mock_request.call_args_list[1].kwargs["params"] == {"acknowledged": "true"}
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_list_acknowledged_only(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES]
+    mock_request.side_effect = [PROJECT, HEALTH]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "list", "--acknowledged", "-p", "test", "-o", "json"])
 
     assert result.exit_code == 0
-    assert json.loads(result.output) == [{"issue": NPL_2, "acknowledged": True}]
+    assert json.loads(result.output) == [{"issue": NPL_2, "acknowledged": True, "acknowledged_until": UNTIL[NPL_2]}]
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_list_acknowledged_only_text(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES]
+    mock_request.side_effect = [PROJECT, HEALTH]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "list", "-ack", "-p", "test"])
 
     assert result.exit_code == 0
-    assert f"{NPL_2} (acknowledged)" in result.output
+    assert f"{NPL_2} (acknowledged until {UNTIL[NPL_2]})" in result.output
     assert NPL_1 not in result.output
     assert NPL_3 not in result.output
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_list_acknowledged_only_empty(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, NONE_ACKNOWLEDGED]
+    mock_request.side_effect = [PROJECT, NONE_ACKNOWLEDGED]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "list", "--acknowledged", "-p", "test"])
@@ -91,7 +99,7 @@ def test_issue_ack_list_acknowledged_only_empty(mock_request, add_default_profil
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_list_empty(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, _unacknowledged()]
+    mock_request.side_effect = [PROJECT, _health(NPL_1, NPL_2, NPL_3)]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "list", "-p", "test"])
@@ -104,8 +112,7 @@ def test_issue_ack_list_cluster(mock_request, add_default_profile):
     mock_request.side_effect = [
         PROJECT,
         _response({"Clusters": [{"id": "67890"}]}),
-        ALL_ISSUES,
-        UNACKNOWLEDGED_ISSUES,
+        HEALTH,
     ]
 
     runner = CliRunner()
@@ -116,34 +123,35 @@ def test_issue_ack_list_cluster(mock_request, add_default_profile):
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_with_issue_option(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES, _acknowledged(NPL_1, NPL_2)]
+    mock_request.side_effect = [PROJECT, HEALTH, _acknowledged(NPL_1, NPL_2)]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "ack", "-p", "test", "--period", "12h", "--issue", NPL_1])
 
     assert result.exit_code == 0
-    post = mock_request.call_args_list[3]
+    post = mock_request.call_args_list[2]
     assert post.args[0] == "POST"
     assert post.args[1].endswith("projects/12345/health/acknowledged_issues")
     assert post.kwargs["json"] == {"issues": [{"issue": NPL_1, "duration": "12h"}]}
-    assert "2026-12-07T09:00:00Z" in result.output
+    assert UNTIL[NPL_1] in result.output
+    assert UNTIL[NPL_2] in result.output
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_with_wildcard(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES, _acknowledged(NPL_1, NPL_3)]
+    mock_request.side_effect = [PROJECT, HEALTH, _acknowledged(NPL_1, NPL_3)]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "ack", "-p", "test", "--issue", "NPL-001: *", "--issue", "NPL-003: *"])
 
     assert result.exit_code == 0
-    post = mock_request.call_args_list[3]
+    post = mock_request.call_args_list[2]
     assert post.kwargs["json"] == {"issues": [{"issue": NPL_1, "duration": "7d"}, {"issue": NPL_3, "duration": "7d"}]}
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_error_with_empty_body(mock_request, add_default_profile):
     error_response = MagicMock(status_code=404, reason="Not Found", text="", headers={})
     error_response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=error_response)
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES, error_response]
+    mock_request.side_effect = [PROJECT, HEALTH, error_response]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "ack", "-p", "test", "--issue", "NPL-001: *"])
@@ -154,18 +162,18 @@ def test_issue_ack_error_with_empty_body(mock_request, add_default_profile):
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_id_without_wildcard(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES]
+    mock_request.side_effect = [PROJECT, HEALTH]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "ack", "-p", "test", "--issue", "NPL-001"])
 
     assert result.exit_code != 0
     assert "Issue 'NPL-001' is not reported" in result.output
-    assert mock_request.call_count == 3
+    assert mock_request.call_count == 2
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_unknown_issue(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES]
+    mock_request.side_effect = [PROJECT, HEALTH]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "ack", "-p", "test", "--issue", "NPL-999: *"])
@@ -190,7 +198,7 @@ def test_issue_ack_time_option_removed(add_default_profile):
 @patch("oks_cli.issue.questionary.checkbox")
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_interactive(mock_request, mock_checkbox, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES, _acknowledged(), _acknowledged(NPL_1)]
+    mock_request.side_effect = [PROJECT, HEALTH, DELETE_CONFIRMATION, _acknowledged(NPL_1)]
     # NPL_2 was acknowledged and gets unchecked, NPL_1 gets checked
     mock_checkbox.return_value.ask.return_value = [NPL_1]
 
@@ -202,8 +210,9 @@ def test_issue_ack_interactive(mock_request, mock_checkbox, add_default_profile)
 
     choices = mock_checkbox.call_args.kwargs["choices"]
     assert [c.value for c in choices if c.checked] == [NPL_2]
+    assert [c.title for c in choices if c.checked] == [[("class:acknowledged", f"{NPL_2} (acknowledged until {UNTIL[NPL_2]})")]]
 
-    delete, post = mock_request.call_args_list[3], mock_request.call_args_list[4]
+    delete, post = mock_request.call_args_list[2], mock_request.call_args_list[3]
     assert delete.args[0] == "DELETE"
     assert delete.kwargs["json"] == {"issues": [NPL_2]}
     assert post.args[0] == "POST"
@@ -212,7 +221,7 @@ def test_issue_ack_interactive(mock_request, mock_checkbox, add_default_profile)
 @patch("oks_cli.issue.questionary.checkbox")
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_interactive_no_change(mock_request, mock_checkbox, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES]
+    mock_request.side_effect = [PROJECT, HEALTH]
     mock_checkbox.return_value.ask.return_value = [NPL_2]
 
     runner = CliRunner()
@@ -221,11 +230,11 @@ def test_issue_ack_interactive_no_change(mock_request, mock_checkbox, add_defaul
 
     assert result.exit_code == 0
     assert "Nothing to change." in result.output
-    assert mock_request.call_count == 3
+    assert mock_request.call_count == 2
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_without_tty(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES]
+    mock_request.side_effect = [PROJECT, HEALTH]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "ack", "-p", "test"])
@@ -235,30 +244,30 @@ def test_issue_ack_without_tty(mock_request, add_default_profile):
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_delete_with_issue_option(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES, _acknowledged(), ALL_ISSUES, NONE_ACKNOWLEDGED]
+    mock_request.side_effect = [PROJECT, HEALTH, DELETE_CONFIRMATION, NONE_ACKNOWLEDGED]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "ack", "--delete", "-p", "test", "--issue", NPL_2, "-o", "json"])
 
     assert result.exit_code == 0
-    delete = mock_request.call_args_list[3]
+    delete = mock_request.call_args_list[2]
     assert delete.args[0] == "DELETE"
     assert delete.kwargs["json"] == {"issues": [NPL_2]}
     assert json.loads(result.output) == []
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_delete_wildcard_only_acknowledged(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES, _acknowledged(), ALL_ISSUES, NONE_ACKNOWLEDGED]
+    mock_request.side_effect = [PROJECT, HEALTH, DELETE_CONFIRMATION, NONE_ACKNOWLEDGED]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "ack", "-d", "-p", "test", "--issue", "NPL-*"])
 
     assert result.exit_code == 0
-    assert mock_request.call_args_list[3].kwargs["json"] == {"issues": [NPL_2]}
+    assert mock_request.call_args_list[2].kwargs["json"] == {"issues": [NPL_2]}
 
 @patch("oks_cli.utils.requests.request")
 def test_issue_delete_not_acknowledged(mock_request, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES]
+    mock_request.side_effect = [PROJECT, HEALTH]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "ack", "--delete", "-p", "test", "--issue", NPL_1])
@@ -270,11 +279,7 @@ def test_issue_delete_not_acknowledged(mock_request, add_default_profile):
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_interactive_uncheck_shows_remaining(mock_request, mock_checkbox, add_default_profile):
     # NPL_1 and NPL_2 are acknowledged, NPL_2 gets unchecked
-    mock_request.side_effect = [
-        PROJECT, ALL_ISSUES, _unacknowledged(NPL_3),
-        DELETE_CONFIRMATION,
-        ALL_ISSUES, _unacknowledged(NPL_2, NPL_3),
-    ]
+    mock_request.side_effect = [PROJECT, _health(NPL_1, NPL_2), DELETE_CONFIRMATION, _health(NPL_1)]
     mock_checkbox.return_value.ask.return_value = [NPL_1]
 
     runner = CliRunner()
@@ -282,40 +287,22 @@ def test_issue_ack_interactive_uncheck_shows_remaining(mock_request, mock_checkb
         result = runner.invoke(cli, ["issue", "ack", "-p", "test", "-o", "json"])
 
     assert result.exit_code == 0
-    assert mock_request.call_args_list[3].args[0] == "DELETE"
-    assert mock_request.call_args_list[3].kwargs["json"] == {"issues": [NPL_2]}
-    assert json.loads(result.output) == [{"issue": NPL_1, "acknowledged_until": None}]
+    assert mock_request.call_args_list[2].args[0] == "DELETE"
+    assert mock_request.call_args_list[2].kwargs["json"] == {"issues": [NPL_2]}
+    assert json.loads(result.output) == [{"issue": NPL_1, "acknowledged_until": UNTIL[NPL_1]}]
 
 @patch("oks_cli.utils.requests.request")
-def test_issue_delete_keeps_expiration_from_response(mock_request, add_default_profile):
-    mock_request.side_effect = [
-        PROJECT, ALL_ISSUES, _unacknowledged(NPL_3),
-        _acknowledged(NPL_1),
-        ALL_ISSUES, _unacknowledged(NPL_2, NPL_3),
-    ]
+def test_issue_delete_shows_remaining_with_expiration(mock_request, add_default_profile):
+    mock_request.side_effect = [PROJECT, _health(NPL_1, NPL_2), DELETE_CONFIRMATION, _health(NPL_1)]
 
     runner = CliRunner()
     result = runner.invoke(cli, ["issue", "ack", "--delete", "-p", "test", "--issue", NPL_2])
 
     assert result.exit_code == 0
     assert NPL_1 in result.output
-    assert "2026-12-07T09:00:00Z" in result.output
+    assert UNTIL[NPL_1] in result.output
     assert NPL_2 not in result.output
-
-@patch("oks_cli.utils.requests.request")
-def test_issue_delete_with_confirmation_message(mock_request, add_default_profile):
-    mock_request.side_effect = [
-        PROJECT, ALL_ISSUES, _unacknowledged(NPL_3),
-        DELETE_CONFIRMATION,
-        ALL_ISSUES, _unacknowledged(NPL_2, NPL_3),
-    ]
-
-    runner = CliRunner()
-    result = runner.invoke(cli, ["issue", "ack", "--delete", "-p", "test", "--issue", NPL_2])
-
-    assert result.exit_code == 0
-    assert NPL_1 in result.output
-    assert NPL_2 not in result.output
+    assert mock_request.call_args_list[3].kwargs["params"] == {"acknowledged": "true"}
 
 def test_issue_old_commands_removed(add_default_profile):
     runner = CliRunner()
@@ -357,7 +344,7 @@ def test_issue_list_option_removed(add_default_profile):
 @patch("oks_cli.issue.questionary.checkbox")
 @patch("oks_cli.utils.requests.request")
 def test_issue_ack_delete_interactive(mock_request, mock_checkbox, add_default_profile):
-    mock_request.side_effect = [PROJECT, ALL_ISSUES, UNACKNOWLEDGED_ISSUES, DELETE_CONFIRMATION, ALL_ISSUES, NONE_ACKNOWLEDGED]
+    mock_request.side_effect = [PROJECT, HEALTH, DELETE_CONFIRMATION, NONE_ACKNOWLEDGED]
     mock_checkbox.return_value.ask.return_value = [NPL_2]
 
     runner = CliRunner()
@@ -367,5 +354,6 @@ def test_issue_ack_delete_interactive(mock_request, mock_checkbox, add_default_p
     assert result.exit_code == 0
     choices = mock_checkbox.call_args.kwargs["choices"]
     assert [c.value for c in choices] == [NPL_2]
+    assert [c.title for c in choices] == [[("class:acknowledged", f"{NPL_2} (acknowledged until {UNTIL[NPL_2]})")]]
     assert not any(c.checked for c in choices)
-    assert mock_request.call_args_list[3].kwargs["json"] == {"issues": [NPL_2]}
+    assert mock_request.call_args_list[2].kwargs["json"] == {"issues": [NPL_2]}

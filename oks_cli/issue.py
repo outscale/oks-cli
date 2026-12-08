@@ -43,11 +43,14 @@ def _health_path(project_name, cluster_name):
 
 
 def _get_issues(health_path):
-    """Return all ongoing issues and the set of the acknowledged ones."""
-    all_issues = do_request("GET", health_path, params={"acknowledged": "true"})["issues"]
-    unacknowledged = set(do_request("GET", health_path)["issues"])
-    acknowledged = {issue for issue in all_issues if issue not in unacknowledged}
-    return all_issues, acknowledged
+    """Return all ongoing issues and the acknowledged ones mapped to their expiration date."""
+    health = do_request("GET", health_path, params={"acknowledged": "true"})
+    acknowledged = {a["issue"]: a["acknowledged_until"] for a in health.get("acknowledged_issues", [])}
+    return health["issues"], acknowledged
+
+
+def _acknowledged_label(issue, acknowledged):
+    return f"{issue} (acknowledged until {acknowledged[issue]})"
 
 
 def _match_issues(requested, issues, error="is not reported"):
@@ -64,15 +67,16 @@ def _match_issues(requested, issues, error="is not reported"):
     return matched
 
 
-def _select_issues(message, issues, acknowledged):
-    """Interactive checkbox list, acknowledged issues are pre-checked and colored."""
+def _select_issues(message, issues, acknowledged, check_acknowledged=True):
+    """Interactive checkbox list, acknowledged issues are colored with their expiration date and pre-checked by default."""
     if not sys.stdin.isatty():
         raise click.UsageError("No terminal available for interactive selection, use --issue.")
 
     choices = []
     for issue in issues:
         if issue in acknowledged:
-            choices.append(Choice([("class:acknowledged", f"{issue} (acknowledged)")], value=issue, checked=True))
+            choices.append(Choice([("class:acknowledged", _acknowledged_label(issue, acknowledged))], value=issue,
+                                  checked=check_acknowledged))
         else:
             choices.append(Choice(issue, value=issue))
 
@@ -88,26 +92,17 @@ def _select_issues(message, issues, acknowledged):
     return selected
 
 
-def _remaining_acknowledged(health_path, data):
-    """Acknowledgements still active after a DELETE, read back from the health endpoint.
-
-    The DELETE response does not reliably list the remaining acknowledgements, so the
-    expiration date is only kept when the response provides it.
-    """
-    until = {}
-    if isinstance(data, list):
-        until = {a["issue"]: a.get("acknowledged_until") for a in data if isinstance(a, dict) and "issue" in a}
-
-    all_issues, acknowledged = _get_issues(health_path)
-    return [{"issue": i, "acknowledged_until": until.get(i)} for i in all_issues if i in acknowledged]
+def _remaining_acknowledged(health_path):
+    """Acknowledgements still active after a DELETE, read back from the health endpoint."""
+    _, acknowledged = _get_issues(health_path)
+    return [{"issue": i, "acknowledged_until": until} for i, until in acknowledged.items()]
 
 
 def _print_acknowledged(data, output):
     if output in ("json", "yaml"):
         print_output(data, output)
     else:
-        rows = [{**d, "acknowledged_until": d.get("acknowledged_until") or ""} for d in data]
-        print_table(rows, [["Issue", "issue"], ["Acknowledged until", "acknowledged_until"]])
+        print_table(data, [["Issue", "issue"], ["Acknowledged until", "acknowledged_until"]])
 
 
 @click.group(help="Health issues related commands.")
@@ -170,7 +165,8 @@ def issue_ack(ctx, project_name, cluster_name, period, issues, delete, output, p
 
 def _list_issues(issues, acknowledged, output, empty_message="No ongoing issues."):
     if output:
-        print_output([{"issue": i, "acknowledged": i in acknowledged} for i in issues], output)
+        print_output([{"issue": i, "acknowledged": i in acknowledged, "acknowledged_until": acknowledged.get(i)}
+                      for i in issues], output)
         return
 
     if not issues:
@@ -179,7 +175,7 @@ def _list_issues(issues, acknowledged, output, empty_message="No ongoing issues.
 
     for i in issues:
         if i in acknowledged:
-            click.echo(click.style(f"{i} (acknowledged)", fg="green"))
+            click.echo(click.style(_acknowledged_label(i, acknowledged), fg="green"))
         else:
             click.echo(i)
 
@@ -200,14 +196,13 @@ def _acknowledge(health_path, all_issues, acknowledged, issues, period, output):
         click.echo("Nothing to change.")
         return
 
-    data = None
     if to_unack:
-        data = do_request("DELETE", f"{health_path}/acknowledged_issues", json={"issues": to_unack})
+        do_request("DELETE", f"{health_path}/acknowledged_issues", json={"issues": to_unack})
     if to_ack:
         body = {"issues": [{"issue": i, "duration": period} for i in to_ack]}
         data = do_request("POST", f"{health_path}/acknowledged_issues", json=body)
     else:
-        data = _remaining_acknowledged(health_path, data)
+        data = _remaining_acknowledged(health_path)
 
     _print_acknowledged(data, output)
 
@@ -221,11 +216,12 @@ def _delete_acknowledgements(health_path, all_issues, acknowledged, issues, outp
         if not acknowledged_issues:
             click.echo("No acknowledged issues.")
             return
-        to_unack = _select_issues("Select acknowledgements to delete:", acknowledged_issues, set())
+        to_unack = _select_issues("Select acknowledgements to delete:", acknowledged_issues, acknowledged,
+                                  check_acknowledged=False)
 
     if not to_unack:
         click.echo("Nothing to change.")
         return
 
-    data = do_request("DELETE", f"{health_path}/acknowledged_issues", json={"issues": to_unack})
-    _print_acknowledged(_remaining_acknowledged(health_path, data), output)
+    do_request("DELETE", f"{health_path}/acknowledged_issues", json={"issues": to_unack})
+    _print_acknowledged(_remaining_acknowledged(health_path), output)
