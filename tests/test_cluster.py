@@ -262,6 +262,88 @@ def test_cluster_update_all_args(mock_request, add_default_profile):
     assert output["control_planes"] == "cp.mono.master"
     assert output["tags"] == {"env": "dev"}
     assert output["quirks"] == ["special-feature"]
+    assert "cp_multi_az" not in output
+    assert "cp_subregions" not in output
+
+# Test the "cluster update" command: verifies switching the control plane to multi AZ (dry-run)
+@patch("oks_cli.utils.requests.request")
+def test_cluster_update_cp_multi_az(mock_request, add_default_profile):
+    mock_request.side_effect = [
+        MagicMock(status_code=200, headers={}, json=lambda: {"ResponseContext": {}, "Projects": [{"id": "12345"}]}),
+        MagicMock(status_code=200, headers={}, json=lambda: {"ResponseContext": {}, "Clusters": [{"id": "12345"}]}),
+    ]
+
+    runner = CliRunner()
+    result = runner.invoke(cli, [
+        "cluster", "update", "-p", "test", "-c", "test",
+        "--cp-multi-az",
+        "--zone", "eu-west-2a", "--zone", "eu-west-2b", "--zone", "eu-west-2c",
+        "--dry-run",
+    ])
+    assert result.exit_code == 0
+
+    output = json.loads(result.output)
+    assert output["cp_multi_az"] is True
+    assert output["cp_subregions"] == ["eu-west-2a", "eu-west-2b", "eu-west-2c"]
+
+# Test the "cluster update" command: verifies several zones imply multi AZ (dry-run)
+@patch("oks_cli.utils.requests.request")
+def test_cluster_update_zones_imply_multi_az(mock_request, add_default_profile):
+    mock_request.side_effect = [
+        MagicMock(status_code=200, headers={}, json=lambda: {"ResponseContext": {}, "Projects": [{"id": "12345"}]}),
+        MagicMock(status_code=200, headers={}, json=lambda: {"ResponseContext": {}, "Clusters": [{"id": "12345"}]}),
+    ]
+
+    runner = CliRunner()
+    result = runner.invoke(cli, [
+        "cluster", "update", "-p", "test", "-c", "test",
+        "-z", "eu-west-2a", "-z", "eu-west-2b",
+        "--dry-run",
+    ])
+    assert result.exit_code == 0
+
+    output = json.loads(result.output)
+    assert output["cp_multi_az"] is True
+    assert output["cp_subregions"] == ["eu-west-2a", "eu-west-2b"]
+
+# Test the "cluster update" command: verifies switching the control plane to mono AZ (dry-run)
+@patch("oks_cli.utils.requests.request")
+def test_cluster_update_cp_mono_az(mock_request, add_default_profile):
+    mock_request.side_effect = [
+        MagicMock(status_code=200, headers={}, json=lambda: {"ResponseContext": {}, "Projects": [{"id": "12345"}]}),
+        MagicMock(status_code=200, headers={}, json=lambda: {"ResponseContext": {}, "Clusters": [{"id": "12345"}]}),
+    ]
+
+    runner = CliRunner()
+    result = runner.invoke(cli, [
+        "cluster", "update", "-p", "test", "-c", "test",
+        "--cp-mono-az",
+        "--zone", "eu-west-2a",
+        "--dry-run",
+    ])
+    assert result.exit_code == 0
+
+    output = json.loads(result.output)
+    assert output["cp_multi_az"] is False
+    assert output["cp_subregions"] == ["eu-west-2a"]
+
+# Test the "cluster update" command: verifies mono AZ is rejected with several zones
+@patch("oks_cli.utils.requests.request")
+def test_cluster_update_cp_mono_az_with_several_zones(mock_request, add_default_profile):
+    mock_request.side_effect = [
+        MagicMock(status_code=200, headers={}, json=lambda: {"ResponseContext": {}, "Projects": [{"id": "12345"}]}),
+        MagicMock(status_code=200, headers={}, json=lambda: {"ResponseContext": {}, "Clusters": [{"id": "12345"}]}),
+    ]
+
+    runner = CliRunner()
+    result = runner.invoke(cli, [
+        "cluster", "update", "-p", "test", "-c", "test",
+        "--cp-mono-az",
+        "-z", "eu-west-2a", "-z", "eu-west-2b",
+        "--dry-run",
+    ])
+    assert result.exit_code != 0
+    assert "Only one '--zone' can be given with '--cp-mono-az'" in result.output
 
 # Test the "cluster upgrade" command: verifies upgrading a cluster
 @patch("oks_cli.utils.requests.request")
