@@ -478,7 +478,7 @@ def cluster_create_command(ctx, project_name, cluster_name, description, admin, 
 @click.option('--disable-api-termination', type=click.BOOL, help="Disable delete action by API")
 @click.option('--control-plane', shell_complete=shell_completions, help="Controlplane plan")
 @click.option('--zone', '-z', multiple=True, shell_complete=shell_completions, help="List of Control Plane availability zones")
-@click.option('--cp-multi-az', '-m', is_flag=True, help="Enable control plane multi AZ")
+@click.option('--cp-multi-az/--cp-mono-az', '-m', default=None, help="Switch control plane to multi AZ or mono AZ")
 @click.option('--dry-run', is_flag=True, help="Client dry-run, only print the object that would be sent, without sending it")
 @click.option('--output', '-o',  type=click.Choice(["json", "yaml"]), help="Specify output format, by default is json")
 @click.option('--filename', '-f', type=click.File("r"), help="Path to file to use to update the cluster ")
@@ -564,14 +564,17 @@ def cluster_update_command(ctx, project_name, cluster_name, description, admin, 
     if control_plane:
         cluster_config['control_planes'] = control_plane
     
-    if zone is not None and len(zone) > 0:
+    if cp_multi_az is False and len(zone) > 1:
+        raise click.BadOptionUsage("zone", "Only one '--zone' can be given with '--cp-mono-az'.")
+
+    if zone:
         cluster_config['cp_subregions'] = list(zone)
 
         if len(zone) > 1:
             cluster_config['cp_multi_az'] = True
 
-    if cp_multi_az:
-        cluster_config['cp_multi_az'] = True
+    if cp_multi_az is not None:
+        cluster_config['cp_multi_az'] = cp_multi_az
 
     apply_set_fields(cluster_config, set_fields)
 
