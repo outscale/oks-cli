@@ -156,7 +156,7 @@ pip install "oks-cli[mcp]"
 python -m oks_cli.mcp_server
 ```
 
-See [docs/mcp.md](docs/mcp.md) for client setup, the list of tools and safety recommendations.
+See [docs/mcp.md](docs/mcp.md) for client setup, the list of tools and safety recommendations. It also provides a [prompt](docs/mcp.md#install-with-your-ai-assistant) to let your AI agent do the installation for you.
 
 ---
 
