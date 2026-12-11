@@ -29,6 +29,7 @@
 
   * [Commands](#commands)
   * [Examples](#examples)
+* [MCP Server](#-mcp-server)
 * [Development](#-development)
 
   * [Editable Mode](#editable-mode)
@@ -143,6 +144,22 @@ oks-cli project login --project-name my-project
 
 ---
 
+## 🤖 MCP Server
+
+OKS-CLI ships a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes every command as a tool for AI clients such as Cursor, Claude Code or Claude Desktop.
+
+```bash
+# Install the CLI with the MCP extra (Python 3.10+)
+pip install "oks-cli[mcp]"
+
+# Command to declare in your MCP client
+python -m oks_cli.mcp_server
+```
+
+To let your AI agent install and configure it for you, copy the prompt from [docs/mcp.md](docs/mcp.md).
+
+---
+
 ## 🛠 Development
 
 ### Editable Mode
@@ -180,6 +197,7 @@ oks-cli/
 │   ├── cache.py
 │   ├── cluster.py
 │   ├── main.py
+│   ├── mcp_server.py
 │   ├── netpeering.py
 │   ├── profile.py
 │   ├── project.py
