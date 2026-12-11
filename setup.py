@@ -45,10 +45,10 @@ setup(
     extras_require={
         'dev': [
             'pytest>=8.4.1',
-            'mcp>=1.28.1; python_version >= "3.10"',
+            'mcp>=1.28.1,<2; python_version >= "3.10"',
         ],
         'mcp': [
-            'mcp>=1.28.1',
+            'mcp>=1.28.1,<2',
         ],
     }
 )
